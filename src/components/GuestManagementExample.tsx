@@ -5,21 +5,33 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { useCallback, useEffect, useState } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import type { Guest, GuestGroup, GuestSide } from '@/lib/types';
+
+interface GuestStatsSummary {
+  total_guests: number;
+  with_group: number;
+  without_group: number;
+  by_side?: {
+    novio?: number;
+    novia?: number;
+    comun?: number;
+  };
+}
 
 // =====================================================================
 // Hook personalizado para gestionar invitados
 // =====================================================================
 
 export const useGuests = () => {
-  const [guests, setGuests] = useState<any[]>([]);
-  const [groups, setGroups] = useState<any[]>([]);
+  const supabase = createClient();
+  const [guests, setGuests] = useState<Guest[]>([]);
+  const [groups, setGroups] = useState<GuestGroup[]>([]);
   const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<GuestStatsSummary | null>(null);
 
-  const fetchGuests = async () => {
-    setLoading(true);
+  const fetchGuests = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from('guests')
@@ -28,13 +40,13 @@ export const useGuests = () => {
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      setGuests(data || []);
+      setGuests((data as Guest[]) || []);
     } finally {
       setLoading(false);
     }
-  };
+  }, [supabase]);
 
-  const fetchGroups = async () => {
+  const fetchGroups = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from('guest_groups')
@@ -42,28 +54,28 @@ export const useGuests = () => {
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      setGroups(data || []);
+      setGroups((data as GuestGroup[]) || []);
     } catch (error) {
       console.error('Error fetching groups:', error);
     }
-  };
+  }, [supabase]);
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .rpc('get_guest_stats');
 
       if (error) throw error;
-      setStats(data?.[0] || null);
+      setStats((data?.[0] as GuestStatsSummary) || null);
     } catch (error) {
       console.error('Error fetching stats:', error);
     }
-  };
+  }, [supabase]);
 
   const registerGuest = async (
     firstName: string,
     lastName: string,
-    side: 'novio' | 'novia' | 'comun',
+    side: GuestSide,
     guestType: 'adulto' | 'nino' = 'adulto'
   ) => {
     try {
@@ -87,7 +99,7 @@ export const useGuests = () => {
 
   const createGroup = async (
     name: string,
-    side: 'novio' | 'novia' | 'comun' = 'comun',
+    side: GuestSide = 'comun',
     guestIds?: string[]
   ) => {
     try {
@@ -145,8 +157,29 @@ export const useGuests = () => {
   };
 
   useEffect(() => {
-    Promise.all([fetchGuests(), fetchGroups(), fetchStats()]);
-  }, []);
+    let active = true;
+    void Promise.all([
+      supabase
+        .from('guests')
+        .select('*')
+        .eq('is_plus_one', false)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('guest_groups')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      supabase.rpc('get_guest_stats'),
+    ]).then(([guestsRes, groupsRes, statsRes]) => {
+      if (!active) return;
+      if (!guestsRes.error) setGuests((guestsRes.data as Guest[]) || []);
+      if (!groupsRes.error) setGroups((groupsRes.data as GuestGroup[]) || []);
+      if (!statsRes.error) setStats((statsRes.data?.[0] as GuestStatsSummary) || null);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [supabase]);
 
   return {
     guests,
@@ -157,7 +190,10 @@ export const useGuests = () => {
     createGroup,
     addGuestsToGroup,
     removeGuestsFromGroup,
-    refresh: () => Promise.all([fetchGuests(), fetchGroups(), fetchStats()]),
+    refresh: () => {
+      setLoading(true);
+      return Promise.all([fetchGuests(), fetchGroups(), fetchStats()]);
+    },
   };
 };
 
@@ -227,7 +263,7 @@ export const RegisterGuestForm = ({ onSuccess }: { onSuccess?: () => void }) => 
           <label className="block text-sm font-medium">Lado</label>
           <select
             value={formData.side}
-            onChange={(e) => setFormData({ ...formData, side: e.target.value as any })}
+            onChange={(e) => setFormData({ ...formData, side: e.target.value as GuestSide })}
             className="w-full px-3 py-2 border rounded"
           >
             <option value="comun">Común</option>
@@ -240,7 +276,7 @@ export const RegisterGuestForm = ({ onSuccess }: { onSuccess?: () => void }) => 
           <label className="block text-sm font-medium">Tipo</label>
           <select
             value={formData.guestType}
-            onChange={(e) => setFormData({ ...formData, guestType: e.target.value as any })}
+            onChange={(e) => setFormData({ ...formData, guestType: e.target.value as 'adulto' | 'nino' })}
             className="w-full px-3 py-2 border rounded"
           >
             <option value="adulto">Adulto</option>
@@ -264,7 +300,8 @@ export const RegisterGuestForm = ({ onSuccess }: { onSuccess?: () => void }) => 
 // Componente: Lista de invitados sin grupo
 // =====================================================================
 
-export const UngroupedGuestsList = ({ onGroupsCreated }: { onGroupsCreated?: () => void }) => {
+export const UngroupedGuestsList = (props: { onGroupsCreated?: () => void }) => {
+  void props.onGroupsCreated;
   const { guests, loading } = useGuests();
   const ungrouped = guests.filter(g => !g.group_id);
 
