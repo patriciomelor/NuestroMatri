@@ -7,7 +7,9 @@ export const runtime = "nodejs";
 const eventMessages: Record<Exclude<PushEvent, "test">, { title: string; message: string; url: string }> = {
   rsvp_received: { title: "Nueva confirmación", message: "Un invitado respondió la invitación.", url: "/confirmaciones" },
   group_added: { title: "Nuevo grupo", message: "Se agregó un grupo de invitados.", url: "/invitados" },
+  group_updated: { title: "Grupo actualizado", message: "Se actualizó un grupo de invitados.", url: "/invitados" },
   guest_added: { title: "Nuevo invitado", message: "Se agregó una persona a la lista.", url: "/invitados" },
+  guest_updated: { title: "Invitado actualizado", message: "Se actualizaron los datos de un invitado.", url: "/invitados" },
   guest_removed: { title: "Invitado eliminado", message: "Se quitó una persona de la lista.", url: "/invitados" },
   rsvp_changed: { title: "Confirmación actualizada", message: "Se actualizó una respuesta RSVP.", url: "/confirmaciones" },
   task_added: { title: "Nueva tarea", message: "Se agregó una tarea.", url: "/tareas" },
